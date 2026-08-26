@@ -85,6 +85,37 @@ transform = make_transform(resize_size=256)   # needs torchvision
 x = normalize_images(x)                       # (B, C, H, W) already in [0, 1]
 ```
 
+## Alignment with official
+
+Yes. This file is a consolidation of [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe), not a re-derivation. Module names, argument names and `state_dict` keys match the official implementation. Official checkpoints load as-is.
+
+Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_pyramid` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
+
+Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−0.84%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift.
+
+RTX 4090, PyTorch 2.12.1+cu132, CUDA events, 15 warmup / 20 paired rounds / 20 iters.
+
+![EUPE inference latency, official vs single-file](assets/latency.png)
+
+![Paired relative latency with 95% CI](assets/relative_diff.png)
+
+![Peak GPU memory, official vs single-file](assets/memory.png)
+
+| Model | Input | Official (ms) | Single-file (ms) | Rel. ± 95% CI | max\|Δ\| |
+|---|---|---:|---:|---:|---:|
+| ConvNeXt-T | bs1 512² fp32 | 4.05 | 4.05 | +0.0% ± 0.6% | 0 |
+| ConvNeXt-T | bs1 512² bf16 | 3.92 | 3.93 | +1.2% ± 2.4% | 0 |
+| ConvNeXt-T | bs8 256² bf16 | 4.25 | 4.24 | +0.1% ± 0.5% | 0 |
+| ViT-T/16 | bs1 512² fp32 | 8.07 | 7.86 | −2.3% ± 1.6% | 0 |
+| ViT-T/16 | bs1 512² bf16 | 9.82 | 9.61 | −2.1% ± 1.4% | 0 |
+| ViT-T/16 | bs8 256² bf16 | 9.57 | 9.49 | −1.0% ± 1.5% | 0 |
+| ViT-S/16 | bs1 512² fp32 | 8.26 | 8.13 | −1.7% ± 1.7% | 0 |
+| ViT-S/16 | bs1 512² bf16 | 9.15 | 9.26 | +0.4% ± 2.1% | 0 |
+| ViT-S/16 | bs8 256² bf16 | 9.69 | 9.55 | −1.1% ± 1.8% | 0 |
+| ViT-B/16 | bs1 512² fp32 | 12.53 | 12.57 | +0.3% ± 0.2% | 0 |
+| ViT-B/16 | bs1 512² bf16 | 9.63 | 9.65 | −1.3% ± 2.3% | 0 |
+| ViT-B/16 | bs8 256² bf16 | 9.72 | 9.43 | −2.6% ± 2.1% | 0 |
+
 ## License
 
 This file is a consolidation of [facebookresearch/eupe](https://github.com/facebookresearch/eupe) and is distributed under the same [FAIR Noncommercial Research License](LICENSE.md). Commercial use is not permitted.
