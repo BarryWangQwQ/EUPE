@@ -1,5 +1,10 @@
 # EUPE
 
+[![License: FAIR NC](https://img.shields.io/badge/license-FAIR%20Noncommercial-blue.svg)](LICENSE.md)
+![Dependencies: torch only](https://img.shields.io/badge/dependencies-torch%20only-2A9D8F.svg)
+![Single file](https://img.shields.io/badge/eupe.py-single%20file-3D5A80.svg)
+![Bit-identical](https://img.shields.io/badge/vs%20official-bit--identical-success.svg)
+
 Single-file [Efficient Universal Perception Encoder](https://arxiv.org/abs/2603.22387) backbone. Official [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe) API, PyTorch as the only dependency.
 
 Drop [`eupe.py`](eupe.py) into a project and import it — no need to clone the original repository or touch `sys.path`. Module and argument names match the official implementation, so official checkpoints load as-is and outputs are bit-identical.
@@ -85,38 +90,40 @@ transform = make_transform(resize_size=256)   # needs torchvision
 x = normalize_images(x)                       # (B, C, H, W) already in [0, 1]
 ```
 
-## Alignment with official
+## Alignment with the official repo
 
-Yes. This file is a consolidation of [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe), not a re-derivation. Module names, argument names and `state_dict` keys match the official implementation. Official checkpoints load as-is.
+This file is a consolidation of [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe), not a re-derivation. Module names, argument names and `state_dict` keys match the official implementation, so official checkpoints load as-is.
 
-The Python API matches as well: `forward_features` takes a `Tensor` or a `List[Tensor]`, `forward_features_list` and `get_intermediate_layers` follow the official signatures, and unknown constructor kwargs are warned about and ignored rather than raising. `get_pyramid` / `pyramid_channels` / `pyramid_strides` are additions for dense prediction and do not exist upstream.
+For ConvNeXt the Python API matches as well: `forward_features` takes a `Tensor` or a `List[Tensor]`, `forward_features_list` and `get_intermediate_layers` follow the official signatures, and unknown constructor kwargs are warned about and ignored rather than raising. The ViT here accepts a single `Tensor` only — the official multi-crop list path is not part of this file. `get_pyramid` / `pyramid_channels` / `pyramid_strides` are additions for dense prediction and do not exist upstream.
 
 Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_pyramid` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
 
-Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−0.84%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift.
+Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−1.0%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift.
 
-RTX 4090, PyTorch 2.12.1+cu132, CUDA events, 15 warmup / 20 paired rounds / 20 iters.
+*RTX 4090 · PyTorch 2.12.1+cu132 · CUDA events · 15 warmup / 20 paired rounds / 20 iters.*
 
-![EUPE inference latency, official vs single-file](assets/latency.png)
+![EUPE inference latency, official repo vs single file](assets/latency.png)
 
-![Paired relative latency with 95% CI](assets/relative_diff.png)
+![Paired relative latency per case, mean ± 95% CI](assets/relative_diff.png)
 
-![Peak GPU memory, official vs single-file](assets/memory.png)
+![Peak GPU memory, official repo vs single file](assets/memory.png)
+
+Per-case medians behind the figures:
 
 | Model | Input | Official (ms) | Single-file (ms) | Rel. ± 95% CI | max\|Δ\| |
 |---|---|---:|---:|---:|---:|
-| ConvNeXt-T | bs1 512² fp32 | 4.05 | 4.05 | +0.0% ± 0.6% | 0 |
-| ConvNeXt-T | bs1 512² bf16 | 3.92 | 3.93 | +1.2% ± 2.4% | 0 |
-| ConvNeXt-T | bs8 256² bf16 | 4.25 | 4.24 | +0.1% ± 0.5% | 0 |
-| ViT-T/16 | bs1 512² fp32 | 8.07 | 7.86 | −2.3% ± 1.6% | 0 |
-| ViT-T/16 | bs1 512² bf16 | 9.82 | 9.61 | −2.1% ± 1.4% | 0 |
-| ViT-T/16 | bs8 256² bf16 | 9.57 | 9.49 | −1.0% ± 1.5% | 0 |
-| ViT-S/16 | bs1 512² fp32 | 8.26 | 8.13 | −1.7% ± 1.7% | 0 |
-| ViT-S/16 | bs1 512² bf16 | 9.15 | 9.26 | +0.4% ± 2.1% | 0 |
-| ViT-S/16 | bs8 256² bf16 | 9.69 | 9.55 | −1.1% ± 1.8% | 0 |
-| ViT-B/16 | bs1 512² fp32 | 12.53 | 12.57 | +0.3% ± 0.2% | 0 |
-| ViT-B/16 | bs1 512² bf16 | 9.63 | 9.65 | −1.3% ± 2.3% | 0 |
-| ViT-B/16 | bs8 256² bf16 | 9.72 | 9.43 | −2.6% ± 2.1% | 0 |
+| ConvNeXt-T | bs1 512² fp32 | 4.14 | 4.16 | +0.0% ± 1.2% | 0 |
+| ConvNeXt-T | bs1 512² bf16 | 3.77 | 3.79 | +0.9% ± 2.3% | 0 |
+| ConvNeXt-T | bs8 256² bf16 | 4.34 | 4.35 | +0.0% ± 1.1% | 0 |
+| ViT-T/16 | bs1 512² fp32 | 7.55 | 7.23 | −2.9% ± 2.1% | 0 |
+| ViT-T/16 | bs1 512² bf16 | 8.92 | 8.75 | −0.8% ± 1.4% | 0 |
+| ViT-T/16 | bs8 256² bf16 | 8.79 | 8.71 | −1.7% ± 1.8% | 0 |
+| ViT-S/16 | bs1 512² fp32 | 7.46 | 7.47 | −1.0% ± 2.2% | 0 |
+| ViT-S/16 | bs1 512² bf16 | 7.80 | 7.83 | +0.3% ± 3.5% | 0 |
+| ViT-S/16 | bs8 256² bf16 | 8.22 | 7.98 | −2.8% ± 2.6% | 0 |
+| ViT-B/16 | bs1 512² fp32 | 10.51 | 10.58 | +0.2% ± 2.3% | 0 |
+| ViT-B/16 | bs1 512² bf16 | 8.26 | 8.27 | −2.3% ± 2.3% | 0 |
+| ViT-B/16 | bs8 256² bf16 | 9.03 | 8.86 | −2.3% ± 1.7% | 0 |
 
 ## License
 
