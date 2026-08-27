@@ -61,6 +61,10 @@ forward_features(x) -> Dict[str, Tensor]   # CLS / patch tokens, official key na
 - **ConvNeXt** `get_pyramid` returns native-resolution stage maps, not normalized. `layers=None` is stages `(0, 1, 2, 3)`; an int means the last *n* stages (`1 <= n <= 4`). Only the requested depth is computed: `layers=[0, 1]` stops after stage 1 and never runs stages 2 and 3.
 - **ViT** `get_pyramid` returns the last 4 blocks by default. All layers share spatial resolution (`stride=patch_size`), so this is one resolution at different semantic depths.
 
+Early stopping makes a shallow request proportionally cheaper — stage 0 alone costs 1.21 ms instead of the 4.09 ms a full run needs, while asking for all four stages costs the same as before:
+
+![get_pyramid early stop, latency by requested stages](assets/pyramid.png)
+
 ```python
 from eupe import eupe_vitb16
 
@@ -98,6 +102,12 @@ For ConvNeXt the Python API matches as well: `forward_features` takes a `Tensor`
 
 Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_pyramid` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
 
+![Implementation gap against bf16 rounding and output magnitude](assets/numerics.png)
+
+That zero is not a small number rounded down. Running the *same* code in `bf16` instead of `fp32` already moves the output by 0.5–0.7% of its magnitude; swapping the official implementation for this file moves it by nothing at all.
+
+## Performance
+
 Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−1.0%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift.
 
 *RTX 4090 · PyTorch 2.12.1+cu132 · CUDA events · 15 warmup / 20 paired rounds / 20 iters.*
@@ -106,9 +116,16 @@ Inference speed and peak memory are within measurement noise of the official rep
 
 ![Paired relative latency per case, mean ± 95% CI](assets/relative_diff.png)
 
-![Peak GPU memory, official repo vs single file](assets/memory.png)
+Speed and agreement both hold as the input grows, not only at the three sizes above — across a 256² to 768² sweep the two curves stay on top of each other and `max|diff|` stays at 0:
 
-Per-case medians behind the figures:
+![Latency across input resolutions](assets/resolution.png)
+
+<details>
+<summary><b>Peak GPU memory and the per-case numbers behind these figures</b></summary>
+
+<br>
+
+![Peak GPU memory, official repo vs single file](assets/memory.png)
 
 | Model | Input | Official (ms) | Single-file (ms) | Rel. ± 95% CI | max\|Δ\| |
 |---|---|---:|---:|---:|---:|
@@ -124,6 +141,8 @@ Per-case medians behind the figures:
 | ViT-B/16 | bs1 512² fp32 | 10.51 | 10.58 | +0.2% ± 2.3% | 0 |
 | ViT-B/16 | bs1 512² bf16 | 8.26 | 8.27 | −2.3% ± 2.3% | 0 |
 | ViT-B/16 | bs8 256² bf16 | 9.03 | 8.86 | −2.3% ± 1.7% | 0 |
+
+</details>
 
 ## License
 
