@@ -9,6 +9,8 @@ Single-file [Efficient Universal Perception Encoder](https://arxiv.org/abs/2603.
 
 Drop [`eupe.py`](eupe.py) into a project and import it — no need to clone the original repository or touch `sys.path`. Module and argument names match the official implementation, so official checkpoints load as-is and outputs are bit-identical.
 
+![EUPE architecture: two interchangeable backbones behind one downstream API](assets/architecture.png)
+
 ## Install
 
 ```bash
