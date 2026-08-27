@@ -15,6 +15,7 @@ the model list, downstream API, and usage notes.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Union
@@ -23,6 +24,8 @@ from urllib.parse import urlparse
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+
+logger = logging.getLogger("eupe")
 
 __all__ = [
     "EUPEVisionTransformer",
@@ -908,6 +911,10 @@ class ConvNeXt(nn.Module):
         **ignored_kwargs,
     ):
         super().__init__()
+        if len(ignored_kwargs) > 0:
+            logger.warning(f"Ignored kwargs: {ignored_kwargs}")
+        del ignored_kwargs
+
         depths, dims = list(depths), list(dims)
 
         # stem plus 3 intermediate downsampling layers
@@ -961,6 +968,7 @@ class ConvNeXt(nn.Module):
         self.embed_dim = dims[-1]
         self.embed_dims = dims
         self.n_blocks = len(self.downsample_layers)
+        self.chunked_blocks = False
         self.n_storage_tokens = 0
         # norms[i] belongs to stage i and only the last one actually normalizes. It is
         # the very same module as self.norm, so the state_dict carries both norm.* and
@@ -985,30 +993,49 @@ class ConvNeXt(nn.Module):
                 nn.init.constant_(module.bias, 0)
 
     # -- Forward -----------------------------------------------------------
-    def forward_stages(self, x: Tensor) -> List[Tensor]:
-        """Run all 4 stages and return each native-resolution map (B, C_s, h_s, w_s)."""
-        feats = []
-        for i in range(4):
-            x = self.downsample_layers[i](x)
-            x = self.stages[i](x)
-            feats.append(x)
-        return feats
-
-    def forward_features(self, x: Tensor, masks: Optional[Tensor] = None) -> Dict[str, Tensor]:
-        """Return a token dict matching the ViT one, with CLS from global average pooling."""
-        x = self.forward_stages(x)[-1]
-        h, w = x.shape[-2:]
-        x_pool = x.mean([-2, -1])                  # stands in for a CLS token
-        x = torch.flatten(x, 2).transpose(1, 2)    # (N, HW, C)
-        x_norm = self.norm(torch.cat([x_pool.unsqueeze(1), x], dim=1))
+    def _feature_tokens(self, x: Tensor, masks: Optional[Tensor]) -> Dict[str, Tensor]:
+        """Build the official token dict from a (N, C, H, W) feature map."""
+        x_pool = x.mean([-2, -1])  # global average pooling, (N, C, H, W) -> (N, C)
+        patches = torch.flatten(x, 2).transpose(1, 2)
+        x_norm = self.norm(torch.cat([x_pool.unsqueeze(1), patches], dim=1))
         return {
             "x_norm_clstoken": x_norm[:, 0],
             "x_storage_tokens": x_norm[:, 1 : self.n_storage_tokens + 1],
             "x_norm_patchtokens": x_norm[:, self.n_storage_tokens + 1 :],
-            "x_prenorm": x,
+            "x_prenorm": patches,
             "masks": masks,
-            "patch_grid": (h, w),
         }
+
+    def forward_features(
+        self, x: Union[Tensor, List[Tensor]], masks: Optional[Tensor] = None
+    ) -> Union[Dict[str, Tensor], List[Dict[str, Tensor]]]:
+        """Return token dict(s) matching the ViT API, with CLS from global average pooling.
+
+        A single ``Tensor`` runs the four stages inline and returns one dict, which
+        additionally carries ``patch_grid``. A ``List[Tensor]`` delegates to
+        ``forward_features_list``; in that case ``masks`` must be a list of the same
+        length (entries may be ``None``), matching the official EUPE API.
+        """
+        if isinstance(x, Tensor):
+            for i in range(4):
+                x = self.downsample_layers[i](x)
+                x = self.stages[i](x)
+            out = self._feature_tokens(x, masks)
+            out["patch_grid"] = tuple(x.shape[-2:])  # local extension
+            return out
+        return self.forward_features_list(x, masks)
+
+    def forward_features_list(
+        self, x_list: List[Tensor], masks_list: List[Optional[Tensor]]
+    ) -> List[Dict[str, Tensor]]:
+        """Run the encoder on a list of images, matching the official EUPE API."""
+        output = []
+        for x, masks in zip(x_list, masks_list):
+            for i in range(4):
+                x = self.downsample_layers[i](x)
+                x = self.stages[i](x)
+            output.append(self._feature_tokens(x, masks))
+        return output
 
     def _get_intermediate_layers(self, x: Tensor, n: Union[int, Sequence[int]] = 1) -> List[List[Tensor]]:
         h, w = x.shape[-2:]
@@ -1069,18 +1096,36 @@ class ConvNeXt(nn.Module):
         """Return maps of the selected stages (B, C_s, h_s, w_s), native resolution,
         not normalized.
 
+        Runs only as deep as required: requesting ``[0, 1]`` stops after stage 1 and
+        never touches stages 2 and 3. Results come back in ascending stage order.
+
         Args:
             layers: a sequence of stage indices, or an int for the last n stages;
                 None uses the class default.
         """
         stages = self._resolve_stages(layers)
-        feats = self.forward_stages(x)
-        return [feats[s] for s in stages]
+        if not stages:
+            return []
+
+        wanted = set(stages)
+        outputs: Dict[int, Tensor] = {}
+        for i in range(max(stages) + 1):
+            x = self.downsample_layers[i](x)
+            x = self.stages[i](x)
+            if i in wanted:
+                outputs[i] = x
+        return [outputs[s] for s in stages]
+
+    def forward_stages(self, x: Tensor) -> List[Tensor]:
+        """All 4 stage maps, native resolution. Convenience wrapper over get_pyramid."""
+        return self.get_pyramid(x, layers=(0, 1, 2, 3))
 
     def _resolve_stages(self, layers: Union[int, Sequence[int], None]) -> List[int]:
         if layers is None:
             layers = self.default_pyramid_layers
         if isinstance(layers, int):  # an int means the last n stages
+            if not 1 <= layers <= 4:
+                raise ValueError(f"layers as an int must be in [1, 4], got {layers}")
             layers = range(4 - layers, 4)
         stages = sorted(int(s) for s in layers)
         assert all(0 <= s <= 3 for s in stages), "stage index must be in 0..3"

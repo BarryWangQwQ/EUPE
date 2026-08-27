@@ -53,7 +53,7 @@ pyramid_strides(layers=None) -> List[int]
 forward_features(x) -> Dict[str, Tensor]   # CLS / patch tokens, official key names
 ```
 
-- **ConvNeXt** `get_pyramid` returns native-resolution stage maps, not normalized. `layers=None` is stages `(0, 1, 2, 3)`; an int means the last *n* stages.
+- **ConvNeXt** `get_pyramid` returns native-resolution stage maps, not normalized. `layers=None` is stages `(0, 1, 2, 3)`; an int means the last *n* stages (`1 <= n <= 4`). Only the requested depth is computed: `layers=[0, 1]` stops after stage 1 and never runs stages 2 and 3.
 - **ViT** `get_pyramid` returns the last 4 blocks by default. All layers share spatial resolution (`stride=patch_size`), so this is one resolution at different semantic depths.
 
 ```python
@@ -88,6 +88,8 @@ x = normalize_images(x)                       # (B, C, H, W) already in [0, 1]
 ## Alignment with official
 
 Yes. This file is a consolidation of [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe), not a re-derivation. Module names, argument names and `state_dict` keys match the official implementation. Official checkpoints load as-is.
+
+The Python API matches as well: `forward_features` takes a `Tensor` or a `List[Tensor]`, `forward_features_list` and `get_intermediate_layers` follow the official signatures, and unknown constructor kwargs are warned about and ignored rather than raising. `get_pyramid` / `pyramid_channels` / `pyramid_strides` are additions for dense prediction and do not exist upstream.
 
 Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_pyramid` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
 
