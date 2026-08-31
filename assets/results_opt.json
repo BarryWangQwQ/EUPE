@@ -1,0 +1,245 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "torch": "2.12.1+cu132",
+  "timing": "CUDA events, 15 warmup / 7 paired rounds / 40 iters, alternating order",
+  "rope_forward": [
+    {
+      "arch_label": "ViT-S/16",
+      "case": "bs1 224x224 fp32",
+      "batch": 1,
+      "size": 224,
+      "dtype": "fp32",
+      "before_ms": 7.0644477844238285,
+      "after_ms": 4.656537628173828,
+      "speedup": 1.5171031243645978,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-S/16",
+      "case": "bs1 512x512 fp32",
+      "batch": 1,
+      "size": 512,
+      "dtype": "fp32",
+      "before_ms": 6.8902137756347654,
+      "after_ms": 5.491096115112304,
+      "speedup": 1.2547975178711375,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-S/16",
+      "case": "bs1 512x512 bf16",
+      "batch": 1,
+      "size": 512,
+      "dtype": "bf16",
+      "before_ms": 8.548633575439453,
+      "after_ms": 6.34979133605957,
+      "speedup": 1.3462857475162953,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-S/16",
+      "case": "bs8 256x256 bf16",
+      "batch": 8,
+      "size": 256,
+      "dtype": "bf16",
+      "before_ms": 8.634262084960938,
+      "after_ms": 6.238924789428711,
+      "speedup": 1.38393431182099,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "batch": 1,
+      "size": 224,
+      "dtype": "fp32",
+      "before_ms": 6.85098876953125,
+      "after_ms": 4.658892822265625,
+      "speedup": 1.4705186470032607,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 512x512 fp32",
+      "batch": 1,
+      "size": 512,
+      "dtype": "fp32",
+      "before_ms": 12.617420959472657,
+      "after_ms": 12.017459106445312,
+      "speedup": 1.0499241851137706,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 512x512 bf16",
+      "batch": 1,
+      "size": 512,
+      "dtype": "bf16",
+      "before_ms": 8.750822448730469,
+      "after_ms": 6.5426177978515625,
+      "speedup": 1.337510873950795,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs8 256x256 bf16",
+      "batch": 8,
+      "size": 256,
+      "dtype": "bf16",
+      "before_ms": 9.209728240966797,
+      "after_ms": 7.774586486816406,
+      "speedup": 1.1845939660693212,
+      "max_abs_diff": 0.0
+    }
+  ],
+  "early_exit": [
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "n": "[0]",
+      "before_ms": 6.882535552978515,
+      "after_ms": 0.527674388885498,
+      "speedup": 13.043148763606153,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "n": "[0, 1]",
+      "before_ms": 6.952474212646484,
+      "after_ms": 0.9309703826904296,
+      "speedup": 7.467986460057292,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "n": "[2, 5]",
+      "before_ms": 7.059379577636719,
+      "after_ms": 2.4858848571777346,
+      "speedup": 2.839785421779892,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "n": "[8, 11]",
+      "before_ms": 6.961943054199219,
+      "after_ms": 4.777241516113281,
+      "speedup": 1.4573144419676296,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "n": "4",
+      "before_ms": 6.972723388671875,
+      "after_ms": 4.665215301513672,
+      "speedup": 1.4946198488223066,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs1 512x512 fp32",
+      "n": "[0]",
+      "before_ms": 4.047155380249023,
+      "after_ms": 1.1900927543640136,
+      "speedup": 3.4007058402870673,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs1 512x512 fp32",
+      "n": "[0, 1]",
+      "before_ms": 4.046745681762696,
+      "after_ms": 1.9539968490600585,
+      "speedup": 2.071009318008534,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs1 512x512 fp32",
+      "n": "[0, 1, 2]",
+      "before_ms": 4.048025512695313,
+      "after_ms": 3.5212032318115236,
+      "speedup": 1.1496142784728616,
+      "max_abs_diff": 0.0
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs1 512x512 fp32",
+      "n": "[0, 1, 2, 3]",
+      "before_ms": 4.112281417846679,
+      "after_ms": 4.1006519317626955,
+      "speedup": 1.0028360090730706,
+      "max_abs_diff": 0.0
+    }
+  ],
+  "compile": [
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 224x224 fp32",
+      "batch": 1,
+      "size": 224,
+      "eager_ms": 4.602777481079102,
+      "compile_warm_s": 1.362945800065063,
+      "compile_max_abs_diff": 4.76837158203125e-07,
+      "compile_ms": 3.2467456817626954,
+      "reduce_overhead_warm_s": 1.224110799957998,
+      "reduce_overhead_max_abs_diff": 4.76837158203125e-07,
+      "reduce_overhead_ms": 2.7175935745239257
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs1 512x512 fp32",
+      "batch": 1,
+      "size": 512,
+      "eager_ms": 11.92270736694336,
+      "compile_warm_s": 2.1548908998956904,
+      "compile_max_abs_diff": 0.0015758443623781204,
+      "compile_ms": 10.6787841796875,
+      "reduce_overhead_warm_s": 2.3619229000760242,
+      "reduce_overhead_max_abs_diff": 0.0015758443623781204,
+      "reduce_overhead_ms": 10.620592498779297
+    },
+    {
+      "arch_label": "ViT-B/16",
+      "case": "bs8 256x256 fp32",
+      "batch": 8,
+      "size": 256,
+      "eager_ms": 17.791488647460938,
+      "compile_warm_s": 2.2378151000011712,
+      "compile_max_abs_diff": 0.0016335248947143555,
+      "compile_ms": 15.974777221679688,
+      "reduce_overhead_warm_s": 1.0774074000073597,
+      "reduce_overhead_max_abs_diff": 0.0016335248947143555,
+      "reduce_overhead_ms": 16.2197509765625
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs1 512x512 fp32",
+      "batch": 1,
+      "size": 512,
+      "eager_ms": 4.026163101196289,
+      "compile_warm_s": 1.0481074000708759,
+      "compile_max_abs_diff": 0.0032827258110046387,
+      "compile_ms": 2.791833686828613,
+      "reduce_overhead_warm_s": 0.5689946000929922,
+      "reduce_overhead_max_abs_diff": 0.0032827258110046387,
+      "reduce_overhead_ms": 2.6044343948364257
+    },
+    {
+      "arch_label": "ConvNeXt-T",
+      "case": "bs8 256x256 fp32",
+      "batch": 8,
+      "size": 256,
+      "eager_ms": 7.476734924316406,
+      "compile_warm_s": 1.1314304999541491,
+      "compile_max_abs_diff": 0.0027102231979370117,
+      "compile_ms": 5.252531051635742,
+      "reduce_overhead_warm_s": 0.5527969000395387,
+      "reduce_overhead_max_abs_diff": 0.0027102231979370117,
+      "reduce_overhead_ms": 5.049951171875
+    }
+  ]
+}

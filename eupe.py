@@ -78,6 +78,17 @@ def pad_to_multiple(x: Tensor, multiple: int, mode: str = "replicate") -> Tuple[
     return x, (h, w)
 
 
+def resolve_layers_to_take(n: Union[int, Sequence[int]], total: int) -> Tuple[Sequence[int], int]:
+    """Resolve which layer indices ``get_intermediate_layers`` should collect.
+
+    Returns the indices plus the deepest one, so the caller can stop as soon as it
+    holds everything that was asked for instead of running the whole backbone. An
+    int means the last n layers; a sequence means those indices.
+    """
+    taken = range(total - n, total) if isinstance(n, int) else n
+    return taken, max(taken, default=-1)
+
+
 def drop_path(x: Tensor, drop_prob: float = 0.0, training: bool = False) -> Tensor:
     """Stochastic depth: drop whole residual branches per sample, scaling the kept
     samples by 1/keep_prob."""
@@ -156,9 +167,21 @@ class RopePositionEmbedding(nn.Module):
         # the official distillation does teacher.load_state_dict(student.state_dict())
         self.dtype = dtype  # tracked explicitly, do not rely on self.periods.dtype
         self.register_buffer("periods", torch.empty(D_head // 4, device=device, dtype=dtype), persistent=True)
+        self._cache_key: Optional[Tuple[Any, ...]] = None
+        self._cache: Optional[Tuple[Tensor, Tensor]] = None
         self._init_weights()
 
+    def _invalidate_cache(self) -> None:
+        """Drop the eval sin/cos cache. Must run whenever ``periods`` changes."""
+        self._cache_key = None
+        self._cache = None
+
+    def _load_from_state_dict(self, *args, **kwargs) -> None:
+        super()._load_from_state_dict(*args, **kwargs)
+        self._invalidate_cache()  # periods was just overwritten in place
+
     def _init_weights(self) -> None:
+        self._invalidate_cache()
         device = self.periods.device
         dtype = self.dtype
         if self.base is not None:
@@ -174,7 +197,26 @@ class RopePositionEmbedding(nn.Module):
         self.periods.data = periods
 
     def forward(self, *, H: int, W: int) -> Tuple[Tensor, Tensor]:
-        """Return (sin, cos), both shaped [H*W, D_head]."""
+        """Return (sin, cos), both shaped [H*W, D_head].
+
+        The official implementation rebuilds the tables inside the block loop, once
+        per block, because the coordinate augmentation draws fresh values every call.
+        That augmentation is train-only, so in eval a single table serves every block
+        and every forward at a given resolution; caching it removes 12 rebuilds per
+        forward without changing a single output value. Callers must treat the
+        returned tensors as read-only.
+        """
+        if self.training:
+            return self._build(H=H, W=W)
+        # An inference tensor cannot be saved for backward, so a table built under
+        # inference_mode must not leak into a grad-enabled forward.
+        key = (H, W, self.periods.device, self.dtype, torch.is_inference_mode_enabled())
+        if self._cache_key != key:
+            self._cache_key = key
+            self._cache = self._build(H=H, W=W)
+        return self._cache
+
+    def _build(self, *, H: int, W: int) -> Tuple[Tensor, Tensor]:
         device = self.periods.device
         dd = {"device": device, "dtype": self.dtype}
 
@@ -735,10 +777,11 @@ class EUPEVisionTransformer(nn.Module):
 
     def _get_intermediate_layers(self, x: Tensor, n: Union[int, Sequence[int]] = 1) -> List[Tensor]:
         x, (H, W) = self.prepare_tokens_with_masks(x)
-        total = len(self.blocks)
-        blocks_to_take = range(total - n, total) if isinstance(n, int) else n
+        blocks_to_take, deepest = resolve_layers_to_take(n, len(self.blocks))
         output = []
         for i, blk in enumerate(self.blocks):
+            if i > deepest:
+                break
             x = blk(x, self.rope_embed(H=H, W=W) if self.rope_embed is not None else None)
             if i in blocks_to_take:
                 output.append(x)
@@ -756,6 +799,9 @@ class EUPEVisionTransformer(nn.Module):
         norm: bool = True,
     ):
         """Take intermediate layer outputs, for linear probes or DPT-style heads.
+
+        Runs only as deep as the deepest requested layer, so a shallow request is
+        proportionally cheaper: ``n=[0, 1]`` costs two blocks, not the full depth.
 
         Args:
             n: an int takes the last n layers; a sequence takes those layer indices.
@@ -791,26 +837,27 @@ class EUPEVisionTransformer(nn.Module):
         return tuple(outputs)
 
     # -- Unified downstream API --------------------------------------------
-    default_pyramid_layers = 4  # take the last 4 blocks by default
+    default_feature_layers = 4  # take the last 4 blocks by default
 
-    def get_pyramid(self, x: Tensor, layers: Union[int, Sequence[int], None] = None) -> List[Tensor]:
+    def get_feature_maps(self, x: Tensor, layers: Union[int, Sequence[int], None] = None) -> List[Tensor]:
         """Return a list of dense feature maps, each shaped (B, C, h, w).
 
         All ViT layers share the same spatial resolution (stride=patch_size), so this
-        yields features at one resolution but different semantic depths.
+        yields features at one resolution but different semantic depths --
+        ``feature_strides`` is constant here, unlike on ConvNeXt.
         """
-        layers = self.default_pyramid_layers if layers is None else layers
+        layers = self.default_feature_layers if layers is None else layers
         return list(self.get_intermediate_layers(x, n=layers, reshape=True, norm=True))
 
-    def _num_pyramid_levels(self, layers: Union[int, Sequence[int], None]) -> int:
-        layers = self.default_pyramid_layers if layers is None else layers
+    def _num_feature_maps(self, layers: Union[int, Sequence[int], None]) -> int:
+        layers = self.default_feature_layers if layers is None else layers
         return layers if isinstance(layers, int) else len(layers)
 
-    def pyramid_channels(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
-        return [self.embed_dim] * self._num_pyramid_levels(layers)
+    def feature_channels(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
+        return [self.embed_dim] * self._num_feature_maps(layers)
 
-    def pyramid_strides(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
-        return [self.patch_size] * self._num_pyramid_levels(layers)
+    def feature_strides(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
+        return [self.patch_size] * self._num_feature_maps(layers)
 
     def forward(self, *args, is_training: bool = False, **kwargs):
         ret = self.forward_features(*args, **kwargs)
@@ -1040,9 +1087,9 @@ class ConvNeXt(nn.Module):
     def _get_intermediate_layers(self, x: Tensor, n: Union[int, Sequence[int]] = 1) -> List[List[Tensor]]:
         h, w = x.shape[-2:]
         total = len(self.downsample_layers)
-        blocks_to_take = range(total - n, total) if isinstance(n, int) else n
+        blocks_to_take, deepest = resolve_layers_to_take(n, total)
         output = []
-        for i in range(total):
+        for i in range(min(total, deepest + 1)):
             x = self.downsample_layers[i](x)
             x = self.stages[i](x)
             if i in blocks_to_take:
@@ -1065,7 +1112,10 @@ class ConvNeXt(nn.Module):
         norm: bool = True,
     ):
         """Take intermediate stage outputs, mirroring the ViT API; only stage 3 has a
-        real norm."""
+        real norm.
+
+        Like ``get_feature_maps``, this runs only as deep as the deepest requested stage.
+        """
         outputs = self._get_intermediate_layers(x, n)
 
         if norm:
@@ -1090,9 +1140,9 @@ class ConvNeXt(nn.Module):
         return tuple(outputs)
 
     # -- Unified downstream API --------------------------------------------
-    default_pyramid_layers = (0, 1, 2, 3)
+    default_feature_layers = (0, 1, 2, 3)
 
-    def get_pyramid(self, x: Tensor, layers: Union[int, Sequence[int], None] = None) -> List[Tensor]:
+    def get_feature_maps(self, x: Tensor, layers: Union[int, Sequence[int], None] = None) -> List[Tensor]:
         """Return maps of the selected stages (B, C_s, h_s, w_s), native resolution,
         not normalized.
 
@@ -1117,12 +1167,12 @@ class ConvNeXt(nn.Module):
         return [outputs[s] for s in stages]
 
     def forward_stages(self, x: Tensor) -> List[Tensor]:
-        """All 4 stage maps, native resolution. Convenience wrapper over get_pyramid."""
-        return self.get_pyramid(x, layers=(0, 1, 2, 3))
+        """All 4 stage maps, native resolution. Convenience wrapper over get_feature_maps."""
+        return self.get_feature_maps(x, layers=(0, 1, 2, 3))
 
     def _resolve_stages(self, layers: Union[int, Sequence[int], None]) -> List[int]:
         if layers is None:
-            layers = self.default_pyramid_layers
+            layers = self.default_feature_layers
         if isinstance(layers, int):  # an int means the last n stages
             if not 1 <= layers <= 4:
                 raise ValueError(f"layers as an int must be in [1, 4], got {layers}")
@@ -1131,10 +1181,10 @@ class ConvNeXt(nn.Module):
         assert all(0 <= s <= 3 for s in stages), "stage index must be in 0..3"
         return stages
 
-    def pyramid_channels(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
+    def feature_channels(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
         return [self.embed_dims[s] for s in self._resolve_stages(layers)]
 
-    def pyramid_strides(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
+    def feature_strides(self, layers: Union[int, Sequence[int], None] = None) -> List[int]:
         return [4 * 2**s for s in self._resolve_stages(layers)]
 
     def forward(self, *args, is_training: bool = False, **kwargs):

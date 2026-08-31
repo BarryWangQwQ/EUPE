@@ -1,15 +1,15 @@
 # EUPE
 
-[![License: FAIR NC](https://img.shields.io/badge/license-FAIR%20Noncommercial-blue.svg)](LICENSE.md)
-![Dependencies: torch only](https://img.shields.io/badge/dependencies-torch%20only-2A9D8F.svg)
-![Single file](https://img.shields.io/badge/eupe.py-single%20file-3D5A80.svg)
-![Bit-identical](https://img.shields.io/badge/vs%20official-bit--identical-success.svg)
+[![License: FAIR NC](https://img.shields.io/badge/license-FAIR%20Noncommercial-64748B.svg)](LICENSE.md)
+![Dependencies: torch only](https://img.shields.io/badge/dependencies-torch%20only-0F7B6C.svg)
+![Single file](https://img.shields.io/badge/eupe.py-single%20file-1E3A5F.svg)
+![Bit-identical](https://img.shields.io/badge/vs%20official-bit--identical-1D4ED8.svg)
 
 Single-file [Efficient Universal Perception Encoder](https://arxiv.org/abs/2603.22387) backbone. Official [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe) API, PyTorch as the only dependency.
 
 Drop [`eupe.py`](eupe.py) into a project and import it — no need to clone the original repository or touch `sys.path`. Module and argument names match the official implementation, so official checkpoints load as-is and outputs are bit-identical.
 
-![EUPE architecture: two interchangeable backbones behind one downstream API](assets/architecture.png)
+![ConvNeXt returns four feature maps at four resolutions, a ViT returns as many as asked for at one resolution; both through the same get_feature_maps](assets/architecture.png)
 
 ## Install
 
@@ -27,8 +27,8 @@ model = eupe_convnext_tiny(weights="EUPE-ConvNeXt-T.pt").eval()
 # or: model = create_eupe("eupe_convnext_tiny", weights="EUPE-ConvNeXt-T.pt").eval()
 
 x = torch.randn(1, 3, 512, 512)
-feats = model.get_pyramid(x)
-model.pyramid_channels(), model.pyramid_strides()
+feats = model.get_feature_maps(x)
+model.feature_channels(), model.feature_strides()
 # ([96, 192, 384, 768], [4, 8, 16, 32])
 ```
 
@@ -54,18 +54,18 @@ ViT uses RoPE and has no learnable absolute position embedding, so any input div
 ViT and ConvNeXt share these names and signatures, so the backbone can be swapped without touching the head:
 
 ```python
-get_pyramid(x, layers=None) -> List[(B, C, H, W)]
-pyramid_channels(layers=None) -> List[int]
-pyramid_strides(layers=None) -> List[int]
+get_feature_maps(x, layers=None) -> List[(B, C, H, W)]
+feature_channels(layers=None) -> List[int]
+feature_strides(layers=None) -> List[int]
 forward_features(x) -> Dict[str, Tensor]   # CLS / patch tokens, official key names
 ```
 
-- **ConvNeXt** `get_pyramid` returns native-resolution stage maps, not normalized. `layers=None` is stages `(0, 1, 2, 3)`; an int means the last *n* stages (`1 <= n <= 4`). Only the requested depth is computed: `layers=[0, 1]` stops after stage 1 and never runs stages 2 and 3.
-- **ViT** `get_pyramid` returns the last 4 blocks by default. All layers share spatial resolution (`stride=patch_size`), so this is one resolution at different semantic depths.
+- **ConvNeXt** `get_feature_maps` returns native-resolution stage maps, not normalized. `layers=None` is stages `(0, 1, 2, 3)`; an int means the last *n* stages (`1 <= n <= 4`). Only the requested depth is computed: `layers=[0, 1]` stops after stage 1 and never runs stages 2 and 3.
+- **ViT** `get_feature_maps` returns the last 4 blocks by default. All layers share spatial resolution (`stride=patch_size`), so this is one resolution at different semantic depths — `feature_strides` is constant, and a head that needs several scales has to resample.
 
-Early stopping makes a shallow request proportionally cheaper — stage 0 alone costs 1.21 ms instead of the 4.09 ms a full run needs, while asking for all four stages costs the same as before:
+Early stopping makes a shallow request proportionally cheaper, on both backbones and through both entry points. ConvNeXt-T stage 0 alone costs 1.19 ms instead of the 4.05 ms a full run needs; the first ViT-B/16 block alone costs 0.53 ms instead of 6.88 ms. Asking for the full depth costs what it always did:
 
-![get_pyramid early stop, latency by requested stages](assets/pyramid.png)
+![Early-stop latency by requested depth, ConvNeXt stages and ViT blocks](assets/early_exit.png)
 
 ```python
 from eupe import eupe_vitb16
@@ -81,7 +81,7 @@ Input height and width must be divisible by `patch_size` (ViT) or 32 (ConvNeXt).
 
 ```python
 x, (h, w) = pad_to_multiple(x, 32)
-feats = model.get_pyramid(x)
+feats = model.get_feature_maps(x)
 # crop each map back with the original h / w and that map's stride
 ```
 
@@ -100,9 +100,14 @@ x = normalize_images(x)                       # (B, C, H, W) already in [0, 1]
 
 This file is a consolidation of [`facebookresearch/eupe`](https://github.com/facebookresearch/eupe), not a re-derivation. Module names, argument names and `state_dict` keys match the official implementation, so official checkpoints load as-is.
 
-For ConvNeXt the Python API matches as well: `forward_features` takes a `Tensor` or a `List[Tensor]`, `forward_features_list` and `get_intermediate_layers` follow the official signatures, and unknown constructor kwargs are warned about and ignored rather than raising. The ViT here accepts a single `Tensor` only — the official multi-crop list path is not part of this file. `get_pyramid` / `pyramid_channels` / `pyramid_strides` are additions for dense prediction and do not exist upstream.
+For ConvNeXt the Python API matches as well: `forward_features` takes a `Tensor` or a `List[Tensor]`, `forward_features_list` and `get_intermediate_layers` follow the official signatures, and unknown constructor kwargs are warned about and ignored rather than raising. The ViT here accepts a single `Tensor` only — the official multi-crop list path is not part of this file. `get_feature_maps` / `feature_channels` / `feature_strides` are additions for dense prediction and do not exist upstream.
 
-Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_pyramid` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
+Two inference paths are deliberately faster than upstream without changing a single output value (see [Performance](#performance) for the measurements):
+
+- **RoPE tables are built once per resolution in eval.** Upstream rebuilds them inside the block loop, once per block, because the coordinate augmentation redraws every call. That augmentation is train-only, so in eval one table serves all blocks; `RopePositionEmbedding` caches it and invalidates on `load_state_dict`. Training redraws per block exactly as upstream does. Worth 1.05–1.52× on ViT `forward_features`.
+- **`get_intermediate_layers` stops at the deepest requested layer.** Upstream always runs the full backbone. `n=[0, 1]` now costs two blocks instead of twelve — up to 13× on the shallowest requests.
+
+Against the official repo on the same GPU, every compared output is **bit-identical** (`max|diff| = 0` in fp32 and under `bf16` autocast). ConvNeXt-T is checked with the official `EUPE-ConvNeXt-T` weights (`get_feature_maps` / stage maps). ViT-T/S/B are checked with a shared `state_dict` (`forward_features` / `x_norm_patchtokens`). Parameter counts match exactly: 27.82M / 5.49M / 21.60M / 85.67M.
 
 ![Implementation gap against bf16 rounding and output magnitude](assets/numerics.png)
 
@@ -110,7 +115,9 @@ That zero is not a small number rounded down. Running the *same* code in `bf16` 
 
 ## Performance
 
-Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−1.0%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift.
+### The consolidation cost nothing
+
+Inference speed and peak memory are within measurement noise of the official repo (mean relative latency **−1.0%**, i.e. the single file is slightly faster; no case is significantly slower once the 95% CI is taken into account). Timing is paired: official and single-file alternate each round to cancel GPU clock drift. These runs have the two eval shortcuts above disabled, so what they measure is the consolidation itself and nothing else.
 
 *RTX 4090 · PyTorch 2.12.1+cu132 · CUDA events · 15 warmup / 20 paired rounds / 20 iters.*
 
@@ -145,6 +152,29 @@ Speed and agreement both hold as the input grows, not only at the three sizes ab
 | ViT-B/16 | bs8 256² bf16 | 9.03 | 8.86 | −2.3% ± 1.7% | 0 |
 
 </details>
+
+### What the eval shortcuts buy
+
+With them in place — the default in eval, and what the runs above turned off — `forward_features` builds the RoPE tables once per resolution rather than once per block. What that removes is fixed per-call work, so the win is largest exactly where that cost dominates: small inputs, where the GPU would otherwise sit waiting on kernel launches.
+
+![RoPE tables built once per forward instead of once per block](assets/rope.png)
+
+All eight cases still return bit-identical tensors, fp32 and bf16 alike. Shallow `get_intermediate_layers` requests get cheaper for the same reason — see the [early-stop figure](#downstream-api) above.
+
+### torch.compile
+
+What remains after the shortcuts is kernel launch overhead, which is what `torch.compile` is good at removing — another 1.1× where the GPU is already saturated, up to 1.7× where it is not.
+
+![torch.compile speedup over the fixed eager code](assets/compile.png)
+
+```python
+model = eupe_vitb16(weights="EUPE-ViT-B.pt").eval().cuda()
+fast = torch.compile(model.forward_features, mode="reduce-overhead")
+```
+
+Compile the bound method, not the module. `torch.compile(model)` only intercepts `__call__`, so calling `forward_features` on the returned wrapper quietly runs eager and looks like compilation bought nothing.
+
+Two costs come with it: the first call for each input shape pays the compilation, and the compiled output is no longer bit-identical (`max|diff|` up to 3e-03). Exact reproducibility is a property of the eager path.
 
 ## License
 
